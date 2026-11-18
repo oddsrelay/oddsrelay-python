@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-11-18)
 
 - `events_state()` and `events_changes()`: each event's state in one region, and the changes after a position.
 - Historical odds: `history_raw()`, `history_event()`, `closing()`, `history_files()` and `download_file()`, which
