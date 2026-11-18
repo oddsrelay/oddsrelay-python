@@ -5,7 +5,7 @@ build-backend = "flit_core.buildapi"
 [project]
 name = "oddsrelay"
 version = "0.1.1"
-description = "The OddsRelay Python client: bookmaker and exchange odds for the UK & Ireland as JSON, standard library only."
+description = "The OddsRelay Python client: bookmaker odds for the UK & Ireland and 20 more regions as JSON, with UK exchange lay prices, standard library only."
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"

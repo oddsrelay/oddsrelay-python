@@ -1,4 +1,4 @@
-"""The OddsRelay Python client: one method per live-feed data and lookup route of the OddsRelay API,
+"""The OddsRelay Python client: one method per data, lookup and historical route of the OddsRelay API,
 standard library only."""
 
 from __future__ import annotations
@@ -141,7 +141,11 @@ class APIError(OddsRelayError, _WithHeaders):
 
 
 class BadRequestError(APIError):
-    """400: a parameter was refused. `error.get("valid")` lists accepted values where the API sends them."""
+    """400: a parameter was refused. `error.get("valid")` lists accepted values where the API sends them.
+
+    Code `region_required`: the key's home region is not `uk`, so pass `region=`. Code `date_out_of_range`
+    (historical routes): `error.get("earliest")` and `error.get("latest")` bound the region's archive.
+    """
 
 
 class AuthenticationError(APIError):
@@ -159,7 +163,8 @@ class InsufficientTokensError(APIError):
 
 
 class PermissionDeniedError(APIError):
-    """403: outside the account's plan, scope or region."""
+    """403: outside the account's plan, scope or region. A matched board asked for a region
+    that serves raw prices only has code `product_not_in_region`."""
 
 
 class NotFoundError(APIError):
@@ -263,7 +268,11 @@ class OddsRelay:
         return self._priced(f"/v2/odds/{_segment(type)}", params, max_tokens)
 
     def raw(self, *, max_tokens: Optional[int] = None, **params: Any) -> Result:
-        """GET /v2/odds/raw: bookmaker and exchange prices by event, unpaired; page through with cursor and limit."""
+        """GET /v2/odds/raw: bookmaker and exchange prices by event, unpaired; page through with cursor and limit.
+
+        `region` is one code, or several international codes read as one board (`region="us,global"` or a
+        list); `uk` is asked alone.
+        """
         return self._priced("/v2/odds/raw", params, max_tokens)
 
     def event(self, id: str, *, max_tokens: Optional[int] = None, **params: Any) -> Result:
@@ -279,6 +288,20 @@ class OddsRelay:
     def events(self, sport: str, **params: Any) -> Result:
         """GET /v2/events: upcoming events for one sport key."""
         return self._get("/v2/events", {"sport": sport, **params})
+
+    def events_state(self, **params: Any) -> Result:
+        """GET /v2/events/state: each event's state in one region: scheduled, started, gone or merged. No tokens.
+
+        Keep the first page's `meta.since` and follow `events_changes()` from it with the same filters.
+        """
+        return self._get("/v2/events/state", params)
+
+    def events_changes(self, since: str, **params: Any) -> Result:
+        """GET /v2/events/changes: the state changes after `since`, in order. No tokens.
+
+        Call again with `meta.next_since`. A 410 with code `since_expired` means: take a new snapshot.
+        """
+        return self._get("/v2/events/changes", {"since": since, **params})
 
     def bookmakers(self, **params: Any) -> Result:
         """GET /v2/bookmakers: the venues you can filter on, with their keys."""
@@ -316,6 +339,34 @@ class OddsRelay:
         """GET /healthz: a plain-text liveness check. Keyless."""
         return self._get("/healthz")
 
+    # Historical odds. The priced calls take quote=True and max_tokens like the live ones. `region` is
+    # `uk` (the default) or one other code; each region's archive has its own first day.
+
+    def history_raw(self, date: Any, sports: Any, *, max_tokens: Optional[int] = None, **params: Any) -> Result:
+        """GET /v2/historical/odds/raw: the raw board as it stood at `date` (an instant), for `sports`."""
+        return self._priced("/v2/historical/odds/raw", {"date": date, "sports": sports, **params}, max_tokens)
+
+    def history_event(self, id: str, from_: Any, *, max_tokens: Optional[int] = None, **params: Any) -> Result:
+        """GET /v2/historical/events/{id}/odds: one event's price changes from `from_`, at most 24 hours (`to=`)."""
+        path = f"/v2/historical/events/{_segment(id)}/odds"
+        return self._priced(path, {"from": from_, **params}, max_tokens)
+
+    def closing(self, date: Any, sports: Any, *, max_tokens: Optional[int] = None, **params: Any) -> Result:
+        """GET /v2/historical/closing: opening and closing prices of the events that started on the UTC day `date`."""
+        return self._priced("/v2/historical/closing", {"date": date, "sports": sports, **params}, max_tokens)
+
+    def history_files(self, **params: Any) -> Result:
+        """GET /v2/historical/files: the bulk day files you can download, with each one's size and cost."""
+        return self._get("/v2/historical/files", params)
+
+    def download_file(
+        self, tier: str, sport: str, file: str, *, max_tokens: Optional[int] = None, **params: Any
+    ) -> Result:
+        """GET /v2/historical/files/{tier}/{sport}/{file}: one bulk file. `data` is its bytes (a gzip CSV),
+        as sent: write them to disk. A file is charged in full when the download starts."""
+        path = f"/v2/historical/files/{_segment(tier)}/{_segment(sport)}/{_segment(file)}"
+        return self._priced(path, params, max_tokens)
+
     def _priced(self, path: str, params: Dict[str, Any], max_tokens: Optional[int]) -> Result:
         if max_tokens is not None:
             quote = self._get(path, {**params, "quote": True})
@@ -348,12 +399,15 @@ class OddsRelay:
             return NotModified(status, cached[1] if cached else None, headers, url)
         if status >= 400:
             raise self._error(status, body, headers)
-        if headers.get_content_type().endswith("json"):
+        ctype = headers.get_content_type()
+        if ctype.endswith("json"):
             data = json.loads(body)
-        else:
+        elif ctype.startswith("text/"):
             data = body.decode("utf-8")
+        else:
+            data = body  # a bulk file: bytes, as sent
         etag = headers.get("ETag")
-        if etag:
+        if etag and not isinstance(data, bytes):  # a file is never held in memory for a 304
             self._cache.pop(url, None)
             self._cache[url] = (etag, data)
             if len(self._cache) > _CACHE_SIZE:  # ponytail: drops the oldest stored URL, not an LRU

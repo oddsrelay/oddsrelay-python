@@ -1,7 +1,8 @@
 # oddsrelay
 
-The OddsRelay Python client. One method for each live-feed data and lookup route of the [OddsRelay API](https://oddsrelay.io/docs),
-which serves bookmaker and exchange odds for the UK & Ireland as JSON. Standard library only, Python 3.9 and up.
+The OddsRelay Python client. One method for each data, lookup and historical route of the [OddsRelay API](https://oddsrelay.io/docs),
+which serves bookmaker odds for the UK & Ireland and 20 more regions as JSON: raw prices in every region, and UK and
+Irish bookmakers matched to exchange lay prices. Standard library only, Python 3.9 and up.
 
 ## Install
 
@@ -45,6 +46,22 @@ print(client.status().data)
 print(client.coverage(region="uk").data["products"].keys())
 ```
 
+## Regions
+
+Raw prices, in-play prices, event states and historical odds come from every region `regions()` lists. `raw()` takes
+one code, or several international codes in one call (`uk` is always asked alone). Every other method takes one code.
+
+```python
+page = client.raw(region="us", sports="basketball")
+both = client.raw(region="us,global", sports="basketball")  # one board, priced as the two together
+live = client.raw(region="us", sports="basketball", in_play="only")  # prices on events in play
+```
+
+- The matched boards and the exchanges are served for `uk` only: elsewhere `odds()` raises `PermissionDeniedError`
+  with code `product_not_in_region`.
+- A call with no `region` reads `uk` when that is your account's home region. With another home region it raises
+  `BadRequestError` with code `region_required`: pass `region=`.
+
 ## Methods
 
 | Method | Route | What it returns |
@@ -54,6 +71,8 @@ print(client.coverage(region="uk").data["products"].keys())
 | `event(id, **filters)` | `GET /v2/odds/event/{id}` | One event's raw prices |
 | `sports(**filters)` | `GET /v2/sports` | Sport and competition keys |
 | `events(sport, **filters)` | `GET /v2/events` | Upcoming events for one sport key |
+| `events_state(**filters)` | `GET /v2/events/state` | Each event's state in one region: scheduled, started, gone or merged (no tokens) |
+| `events_changes(since, **filters)` | `GET /v2/events/changes` | The state changes after `since`, in order (no tokens) |
 | `bookmakers(**filters)` | `GET /v2/bookmakers` | The venues you can filter on, with their keys |
 | `regions()` | `GET /v2/regions` | The region codes open to your key |
 | `coverage(**filters)` | `GET /v2/coverage` | Which venues and sports each product carries (keyless; more detail with a key) |
@@ -63,8 +82,11 @@ print(client.coverage(region="uk").data["products"].keys())
 | `pricing()` | `GET /v2/pricing` | The token rate card |
 | `openapi()` | `GET /v2/openapi.json` | The API description (keyless) |
 | `healthz()` | `GET /healthz` | A plain-text liveness check (keyless) |
-
-The historical odds routes (`GET /v2/historical/*`) have no method yet.
+| `history_raw(date, sports, **filters)` | `GET /v2/historical/odds/raw` | The raw board as it stood at one moment |
+| `history_event(id, from_, **filters)` | `GET /v2/historical/events/{id}/odds` | One event's price changes over a window of up to 24 hours |
+| `closing(date, sports, **filters)` | `GET /v2/historical/closing` | Opening and closing prices of the events that started on one UTC day |
+| `history_files(**filters)` | `GET /v2/historical/files` | The bulk day files, with each one's size and cost |
+| `download_file(tier, sport, file, **filters)` | `GET /v2/historical/files/{tier}/{sport}/{file}` | One bulk file, as bytes |
 
 Each method returns a `Result`. `result.data` is the decoded body, with every field kept, including fields the API
 adds after this release.
@@ -92,6 +114,44 @@ result = client.odds(
 The API checks every filter itself: an unknown name or value raises `BadRequestError`, and where the API lists the
 accepted values, `error.get("valid")` holds them.
 
+## Historical odds
+
+```python
+board = client.history_raw("2026-11-17T18:00:00Z", "basketball", region="us", max_tokens=cap)
+moves = client.history_event(event_id, "2026-11-17T12:00:00Z", region="us")  # 24 hours from there, or pass to=
+lines = client.closing("2026-11-17", "basketball", region="us")
+
+for item in client.history_files(region="uk").data["data"]:
+    print(item["name"], item["size"], item["cost"])
+packed = client.download_file("closing", "soccer", "2026-11-17.csv.gz", max_tokens=cap)
+with open("2026-11-17.csv.gz", "wb") as out:
+    out.write(packed.data)  # a gzip CSV, saved as sent
+```
+
+Each region has its own archive with its own first day. A date before it raises `BadRequestError` with code
+`date_out_of_range`, and `exc.error["earliest"]` and `exc.error["latest"]` give the range that region holds. Outside
+`uk` the archive holds bookmakers only. A file is charged in full when its download starts; `quote=True` or
+`max_tokens` prices it first.
+
+## Event states
+
+`events_state()` is a snapshot of every event's state in one region, and `events_changes()` follows it. Neither
+spends tokens.
+
+```python
+snapshot = client.events_state(region="us", sports="basketball")
+since = snapshot.data["meta"]["since"]  # from the first page
+while True:
+    log = client.events_changes(since, region="us", sports="basketball")  # the same filters as the snapshot
+    for change in log.data["data"]:
+        rows[change["event"]["id"]] = change["event"]
+    since = log.data["meta"]["next_since"]
+    if not log.data["meta"]["more"]:
+        time.sleep(poll_seconds)
+```
+
+If `since` is too old the API answers 410 with code `since_expired` (an `APIError`): take a new snapshot.
+
 ## Price a call before you make it
 
 `quote=True` asks what a call would cost instead of making it. A quote spends no tokens:
@@ -101,7 +161,7 @@ quote = client.odds("standard", region="uk", quote=True)
 print(quote.data["cost"], quote.data["remaining"])
 ```
 
-Or let the client do it. With `max_tokens`, `odds()`, `raw()` and `event()` quote first and raise `QuoteTooHigh`,
+Or let the client do it. With `max_tokens`, `odds()`, `raw()`, `event()` and the priced history methods quote first and raise `QuoteTooHigh`,
 without making the call, when the cost is above your cap:
 
 ```python
@@ -133,7 +193,7 @@ while True:
 
 ## Paging
 
-`raw()`, `sports()` and `events()` return a page at a time. Pass the next page's cursor back as `cursor`:
+`raw()`, `sports()`, `events()`, `events_state()` and the history methods return a page at a time. Pass the next page's cursor back as `cursor`:
 
 ```python
 cursor = None
@@ -158,6 +218,7 @@ long-running loop catches `(OddsRelayError, OSError)`.
 | 401 | `AuthenticationError` |
 | 402 | `InsufficientTokensError`, with `cost`, `remaining` and `resets_at` |
 | 403 | `PermissionDeniedError` |
+| 410 | `APIError`, code `since_expired` |
 | 404 | `NotFoundError` |
 | 429 | `RateLimitError`, with `retry_after`, once the client's own retries are used up |
 | 5xx | `ServerError` |

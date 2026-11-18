@@ -328,6 +328,8 @@ class RouteTests(unittest.TestCase):
             (lambda c: c.event("or_evt_1"), "/v2/odds/event/or_evt_1"),
             (lambda c: c.sports(), "/v2/sports"),
             (lambda c: c.events("soccer"), "/v2/events?sport=soccer"),
+            (lambda c: c.events_state(), "/v2/events/state"),
+            (lambda c: c.events_changes("3fa9c1d2.1"), "/v2/events/changes?since=3fa9c1d2.1"),
             (lambda c: c.bookmakers(), "/v2/bookmakers"),
             (lambda c: c.regions(), "/v2/regions"),
             (lambda c: c.coverage(), "/v2/coverage"),
@@ -336,6 +338,11 @@ class RouteTests(unittest.TestCase):
             (lambda c: c.usage(), "/v2/usage"),
             (lambda c: c.pricing(), "/v2/pricing"),
             (lambda c: c.openapi(), "/v2/openapi.json"),
+            (lambda c: c.history_raw("2026-11-16T12:00:00Z", "soccer"), "/v2/historical/odds/raw?date=2026-11-16T12%3A00%3A00Z&sports=soccer"),
+            (lambda c: c.history_event("or_evt_1", "2026-11-16T12:00:00Z"), "/v2/historical/events/or_evt_1/odds?from=2026-11-16T12%3A00%3A00Z"),
+            (lambda c: c.closing("2026-11-16", "soccer"), "/v2/historical/closing?date=2026-11-16&sports=soccer"),
+            (lambda c: c.history_files(), "/v2/historical/files"),
+            (lambda c: c.download_file("closing", "soccer", "2026-11-16.csv.gz"), "/v2/historical/files/closing/soccer/2026-11-16.csv.gz"),
             (lambda c: c.healthz(), "/healthz"),
         ]
         for call, path in calls:
@@ -376,6 +383,78 @@ class RouteTests(unittest.TestCase):
                 "commenceTimeTo": "2026-10-10T00:00:00Z",
             },
         )
+
+    def test_region_is_one_code_or_a_list_of_codes_on_raw(self):
+        c, opener = client(reply(body=b"{}"), reply(body=b"{}"), reply(body=b"{}"))
+        c.raw(region="us")
+        c.raw(region="us,global")
+        c.raw(region=["us", "global"])
+        self.assertEqual([query(r)["region"] for r in opener.requests], ["us", "us,global", "us,global"])
+
+    def test_region_errors_keep_their_codes(self):
+        c, _ = client(
+            reply(400, fixture("error-400.region_required.json")),
+            reply(403, fixture("error-403.product_not_in_region.json")),
+        )
+        with self.assertRaises(BadRequestError) as caught:
+            c.raw()
+        self.assertEqual(caught.exception.code, "region_required")
+        with self.assertRaises(PermissionDeniedError) as caught:
+            c.odds("standard", region="za")
+        self.assertEqual(caught.exception.code, "product_not_in_region")
+
+    def test_event_state_snapshot_then_changes(self):
+        c, opener = client(
+            reply(body=fixture("v2-events-state.page.json")),
+            reply(body=fixture("v2-events-changes.page.json")),
+            reply(410, fixture("error-410.since_expired.json")),
+        )
+        snapshot = c.events_state(region="us", sports="basketball", in_play=None)
+        self.assertEqual(snapshot.data["data"][0]["state"], "scheduled")
+        changes = c.events_changes(snapshot.data["meta"]["since"], region="us", sports="basketball")
+        self.assertEqual(query(opener.requests[1]), {"since": "3fa9c1d2.1840221", "region": "us", "sports": "basketball"})
+        self.assertEqual(changes.data["data"][0]["event"]["state"], "started")
+        with self.assertRaises(APIError) as caught:
+            c.events_changes("00000000.1", region="us")
+        self.assertEqual((caught.exception.status, caught.exception.code), (410, "since_expired"))
+        self.assertEqual(caught.exception.error["oldest_since"], "3fa9c1d2.1840221")
+
+    def test_history_routes_read_fixtures_and_quote_first(self):
+        c, opener = client(
+            reply(body=fixture("v2-odds-type.quote.json")),
+            reply(body=fixture("v2-historical-odds-raw.page.json")),
+            reply(body=fixture("v2-historical-events-id-odds.rows.json")),
+            reply(body=fixture("v2-historical-closing.page.json")),
+            reply(body=fixture("v2-historical-files.list.json")),
+        )
+        cost = json.loads(fixture("v2-odds-type.quote.json"))["cost"]
+        page = c.history_raw(datetime(2026, 11, 16, 12, tzinfo=timezone.utc), ["soccer"], region="us", max_tokens=cost)
+        self.assertEqual(query(opener.requests[0])["quote"], "true")
+        self.assertEqual(query(opener.requests[1]), {"date": "2026-11-16T12:00:00Z", "sports": "soccer", "region": "us"})
+        self.assertTrue(page.data["meta"]["historical"])
+        rows = c.history_event("or_evt_e7d98bab53e3", "2026-11-16T12:00:00Z", bookmakers_only=True)
+        self.assertEqual(query(opener.requests[2]), {"from": "2026-11-16T12:00:00Z", "bookmakersOnly": "true"})
+        self.assertIn("gaps", rows.data["meta"])
+        self.assertEqual(c.closing("2026-11-08", "soccer").data["meta"]["feed_type"], "historical_closing")
+        self.assertEqual(c.history_files(region="us").data["data"][0]["tier"], "closing")
+
+    def test_history_before_a_regions_first_day_names_the_earliest(self):
+        c, _ = client(reply(400, fixture("error-400.date_out_of_range.json")))
+        with self.assertRaises(BadRequestError) as caught:
+            c.closing("2026-11-01", "basketball", region="us")
+        self.assertEqual(caught.exception.code, "date_out_of_range")
+        self.assertIn("earliest", caught.exception.error)
+
+    def test_a_downloaded_file_is_bytes_as_sent_and_not_kept(self):
+        packed = gzip.compress(b"event_id,bookmaker\n")
+        msg = Message()
+        msg["Content-Type"] = "application/gzip"
+        msg["ETag"] = '"f1"'
+        c, opener = client((200, msg, packed), (200, msg, packed))
+        result = c.download_file("closing", "soccer", "2026-10-16.csv.gz", region="uk")
+        self.assertEqual(result.data, packed)  # still gzip: not decompressed, not decoded
+        c.download_file("closing", "soccer", "2026-10-16.csv.gz", region="uk")
+        self.assertIsNone(opener.requests[1].get_header("If-none-match"))
 
     def test_path_values_are_escaped(self):
         c, opener = client(reply(body=b"{}"))
