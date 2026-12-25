@@ -225,7 +225,7 @@ def _camel(name: str) -> str:
 
 def _query(params: Dict[str, Any]) -> str:
     pairs = [(_camel(k), _param(v)) for k, v in params.items() if v is not None]
-    # The API reads one with no id in it (empty, or commas and blanks) as every event, at the whole board's price.
+    # One with no id in it (empty, or commas and blanks) matches no event, and an empty reply would hide the mistake.
     if any(name == "eventIds" and not text.replace(",", " ").strip() for name, text in pairs):
         raise OddsRelayError("event_ids is empty: name at least one id, or leave event_ids out to ask for every event")
     return urllib.parse.urlencode(pairs)

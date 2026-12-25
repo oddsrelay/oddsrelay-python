@@ -2,8 +2,8 @@
 
 ## 0.2.1 (2026-12-25)
 
-- An `event_ids` list with no id in it is refused with an `OddsRelayError`. It was sent as an empty value, which the API reads as
-  every event: on the raw board, at the whole board's price.
+- An `event_ids` list with no id in it is refused with an `OddsRelayError`. It was sent as an empty value, which the API then
+  read as every event: on the raw board, at the whole board's price.
 - The description and the README say in plain words what the API serves.
 
 ## 0.2.0 (2026-11-18)

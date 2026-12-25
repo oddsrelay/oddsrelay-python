@@ -137,6 +137,9 @@ Each region has its own archive with its own first day. A date before it raises 
 `uk` the archive holds bookmakers only. A file is charged in full when its download starts; `quote=True` or
 `max_tokens` prices it first.
 
+A day's closing prices, and its closing file, can list a match twice, once for each stay on the board: one event id, and a
+start and prices for each. So never key rows on the id alone.
+
 ## Event states
 
 `events_state()` is a snapshot of every event's state in one region, and `events_changes()` follows it. Neither
