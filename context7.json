@@ -1,0 +1,17 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "OddsRelay for Python",
+  "description": "Python client for the OddsRelay sports betting odds API: bookmaker odds for the UK & Ireland and 20 more regions, UK bookmakers matched to exchange lay prices, in-play and historical odds as JSON. For odds comparison, arbitrage and matched betting tools, horse racing boards and models on past prices. Standard library only.",
+  "excludeFolders": [
+    "tests"
+  ],
+  "excludeFiles": [
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "rules": [
+    "Read the API key from the ODDSRELAY_KEY environment variable. Never write a key in code or in a notebook.",
+    "Pass max_tokens on calls that spend tokens: the client asks for the price first, at no cost, and raises QuoteTooHigh when it is higher.",
+    "Matched boards, such as standard, each-way and 2up, are served for region uk alone. For any other region read raw()."
+  ]
+}
