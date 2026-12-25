@@ -1,7 +1,7 @@
 {
   "$schema": "https://context7.com/schema/context7.json",
   "projectTitle": "OddsRelay for Python",
-  "description": "Python client for the OddsRelay sports betting odds API: bookmaker odds for the UK & Ireland and 20 more regions, UK bookmakers matched to exchange lay prices, in-play and historical odds as JSON. For odds comparison, arbitrage and matched betting tools, horse racing boards and models on past prices. Standard library only.",
+  "description": "Python client for the OddsRelay sports betting odds API: bookmaker odds for the UK & Ireland and 20 more regions, UK and Irish bookmakers matched to exchange lay prices, in-play and historical odds as JSON. For odds comparison, arbitrage and matched betting tools, horse racing boards and models on past prices. Standard library only.",
   "excludeFolders": [
     "tests"
   ],

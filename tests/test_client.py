@@ -388,7 +388,7 @@ class RouteTests(unittest.TestCase):
         c, opener = client(reply(body=fixture("v2-odds-raw.page.json")))
         for empty in ([], "", [" ", ""]):
             for call in (c.raw, c.events_state):
-                with self.assertRaisesRegex(ValueError, "event_ids is empty"):
+                with self.assertRaisesRegex(oddsrelay.OddsRelayError, "event_ids is empty"):
                     call(region="uk", event_ids=empty)
         self.assertEqual(opener.requests, [])
         c.raw(region="uk", event_ids=["a", "b"])
