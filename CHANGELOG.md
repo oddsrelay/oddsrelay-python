@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1 (2026-12-25)
+
+- An empty `event_ids` list is refused with an error. It was sent as an empty value, which the API reads as every event, at the
+  whole board's price.
+- The description and the README say in plain words what the API serves.
+
 ## 0.2.0 (2026-11-18)
 
 - `events_state()` and `events_changes()`: each event's state in one region, and the changes after a position.

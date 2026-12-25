@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from email.message import Message
 from typing import Any, Callable, Dict, NamedTuple, Optional, Tuple, Union
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 CONTRACT_VERSION = "2026-07-08"  # info.version of the API description these methods follow
 BASE_URL = "https://api.oddsrelay.io"
 
@@ -224,7 +224,10 @@ def _camel(name: str) -> str:
 
 
 def _query(params: Dict[str, Any]) -> str:
-    return urllib.parse.urlencode([(_camel(k), _param(v)) for k, v in params.items() if v is not None])
+    pairs = [(_camel(k), _param(v)) for k, v in params.items() if v is not None]
+    if ("eventIds", "") in pairs:  # the API reads an empty one as every event, at the whole board's price
+        raise ValueError("event_ids is empty: name at least one id, or leave event_ids out to ask for every event")
+    return urllib.parse.urlencode(pairs)
 
 
 def _segment(value: str) -> str:

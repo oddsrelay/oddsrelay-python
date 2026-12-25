@@ -384,6 +384,15 @@ class RouteTests(unittest.TestCase):
             },
         )
 
+    def test_an_empty_list_of_event_ids_is_refused_not_sent(self):
+        c, opener = client(reply(body=fixture("v2-odds-raw.page.json")))
+        for call in (lambda: c.raw(region="uk", event_ids=[]), lambda: c.events_state(region="uk", event_ids="")):
+            with self.assertRaisesRegex(ValueError, "event_ids is empty"):
+                call()
+        self.assertEqual(opener.requests, [])
+        c.raw(region="uk", event_ids=["a", "b"])
+        self.assertEqual(query(opener.requests[0])["eventIds"], "a,b")
+
     def test_region_is_one_code_or_a_list_of_codes_on_raw(self):
         c, opener = client(reply(body=b"{}"), reply(body=b"{}"), reply(body=b"{}"))
         c.raw(region="us")

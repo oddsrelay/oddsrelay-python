@@ -1,8 +1,12 @@
 # oddsrelay
 
-The OddsRelay Python client. One method for each data, lookup and historical route of the [OddsRelay API](https://oddsrelay.io/docs),
-which serves bookmaker odds for the UK & Ireland and 20 more regions as JSON: raw prices in every region, and UK and
-Irish bookmakers matched to exchange lay prices. Standard library only, Python 3.9 and up.
+The Python client for the OddsRelay sports betting odds API. One method for each data, lookup and historical route of the
+[OddsRelay API](https://oddsrelay.io/docs), which serves bookmaker odds for the UK & Ireland and 20 more regions as JSON:
+raw prices in every region, and UK and Irish bookmakers matched to exchange lay prices. Standard library only, Python 3.9
+and up.
+
+Use it for an odds comparison, an arbitrage finder, an oddsmatcher for matched betting, a horse racing board, or a model
+on past football, tennis or NBA prices.
 
 ## Install
 
