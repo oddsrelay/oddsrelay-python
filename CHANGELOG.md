@@ -1,11 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.2.2 (2026-12-26)
 
 README only: the code is the same as 0.2.1.
 
-- The polling loop asks with `format="bare"`. Without it an odds reply is never a free 304.
-- Every call names its markets. One that names none pays for every market in the feed.
+- The polling loop asks with `format="bare"`, so a repeated call is free when nothing has changed. Before, every repeat
+  was paid for.
+- Every `standard` and `raw` example names its markets, which costs less: a call that names none pays for every market in
+  the feed.
 
 ## 0.2.1 (2026-12-25)
 
