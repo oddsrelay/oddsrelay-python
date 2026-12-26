@@ -34,7 +34,8 @@ from oddsrelay import OddsRelay
 
 client = OddsRelay()  # reads ODDSRELAY_KEY
 
-result = client.odds("standard", region="uk", sports="soccer", markets="h2h")  # soccer is the API's key for football
+# soccer is the API's key for football, and h2h is the match result
+result = client.odds("standard", region="uk", sports="soccer", markets="h2h", bookmakers="ladbrokes")
 for event in result.data["data"]:
     teams = f"{event['home_team']} v {event['away_team']}" if event.get("home_team") else event.get("event_name")
     print(event["commence_time"], teams)
@@ -56,9 +57,9 @@ Raw prices, in-play prices, event states and historical odds come from every reg
 one code, or several international codes in one call (`uk` is always asked alone). Every other method takes one code.
 
 ```python
-page = client.raw(region="us", sports="basketball")
-both = client.raw(region="us,global", sports="basketball")  # one board, priced as the two together
-live = client.raw(region="us", sports="basketball", in_play="only")  # prices on events in play
+page = client.raw(region="us", sports="basketball", markets="h2h")
+both = client.raw(region="us,global", sports="basketball", markets="h2h")  # one board, priced as the two together
+live = client.raw(region="us", sports="basketball", markets="h2h", in_play="only")  # prices on events in play
 ```
 
 - The matched boards and the exchanges are served for `uk` only: elsewhere `odds()` raises `PermissionDeniedError`
@@ -164,7 +165,7 @@ If `since` is too old the API answers 410 with code `since_expired` (an `APIErro
 `quote=True` asks what a call would cost instead of making it. A quote spends no tokens:
 
 ```python
-quote = client.odds("standard", region="uk", quote=True)
+quote = client.odds("standard", region="uk", sports="soccer", markets="h2h", bookmakers="ladbrokes", quote=True)
 print(quote.data["cost"], quote.data["remaining"])
 ```
 
@@ -175,28 +176,36 @@ without making the call, when the cost is above your cap:
 from oddsrelay import QuoteTooHigh
 
 try:
-    result = client.raw(region="uk", sports="tennis", max_tokens=cap)  # cap: the most you will spend on this call
+    # cap: the most you will spend on this call
+    result = client.raw(region="uk", sports="tennis", markets="h2h", max_tokens=cap)
 except QuoteTooHigh as exc:
     print(f"this call costs {exc.cost} tokens: add filters to narrow it")
 ```
 
 ## Polling: spend tokens only on changes
 
-The client keeps the `ETag` of each URL it has fetched and sends it back as `If-None-Match`. When nothing has changed
-the API answers 304, which spends no tokens, and you get a `NotModified` result whose `data` is the body you already
-have:
+The client keeps the `ETag` of each URL it has fetched and sends it back as `If-None-Match`. Ask for odds with
+`format="bare"`, and a reply that hasn't changed is a 304, which is free:
 
 ```python
 import time
 
 while True:
-    result = client.odds("standard", region="uk", sports="soccer")
+    result = client.odds("standard", region="uk", sports="soccer_english_premier_league", markets="h2h",
+                         bookmakers="bet365", exchanges="smarkets", format="bare")
     if not result.not_modified:
-        update_my_screen(result.data)
-    time.sleep(poll_seconds)
+        for event in result.data:  # with format="bare", data is the list of events itself
+            print(event["home_team"], "v", event["away_team"], event["markets"])
+    print(result.tokens.cost, "tokens")  # 0 when nothing has changed
+    time.sleep(60)
 ```
 
-`NotModified` is a subclass of `Result`, so code that reads `result.data` works either way.
+- A 304 gives you a `NotModified`, a subclass of `Result`, whose `data` is the list you already have.
+- When anything in the list has changed, even the money available at an exchange, you get the whole new list, at the
+  call's full price.
+- Without `format="bare"` an odds reply carries the time it was made, so its `ETag` changes and you pay for every call.
+- Name the markets you want. On `standard`, `dutching` and `raw`, a call that names none pays for every market in the
+  feed, even the ones your bookmakers don't have.
 
 ## Paging
 
@@ -205,12 +214,14 @@ while True:
 ```python
 cursor = None
 while True:
-    page = client.raw(region="uk", sports="tennis", cursor=cursor)
+    page = client.raw(region="uk", sports="tennis", markets="h2h", cursor=cursor)
     handle(page.data["data"])
     cursor = page.data["meta"].get("next_cursor")
     if not cursor:
         break
 ```
+
+With `format="bare"` there is no `meta`: the cursor is `page.headers.get("X-Next-Cursor")`.
 
 ## Errors
 
@@ -236,7 +247,7 @@ Branch on `exc.code`, never on the message, which may change. Quote `request_id`
 from oddsrelay import InsufficientTokensError
 
 try:
-    result = client.odds("dutching", region="uk")
+    result = client.odds("standard", region="uk", sports="soccer", markets="h2h", bookmakers="ladbrokes")
 except InsufficientTokensError as exc:
     print(f"needs {exc.cost} tokens, {exc.remaining} left until {exc.resets_at}")
 ```

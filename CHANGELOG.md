@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+README only: the code is the same as 0.2.1.
+
+- The polling loop asks with `format="bare"`. Without it an odds reply is never a free 304.
+- Every call names its markets. One that names none pays for every market in the feed.
+
 ## 0.2.1 (2026-12-25)
 
 - An `event_ids` list with no id in it is refused with an `OddsRelayError`. It was sent as an empty value, which the API then
