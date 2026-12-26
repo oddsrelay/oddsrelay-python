@@ -73,7 +73,7 @@ live = client.raw(region="us", sports="basketball", markets="h2h", in_play="only
 |---|---|---|
 | `odds(type, **filters)` | `GET /v2/odds/{type}` | Matched odds for one board type: `standard`, `2up`, `dutching`, `each-way`, `extra-place` or `bog` |
 | `raw(**filters)` | `GET /v2/odds/raw` | Bookmaker and exchange prices by event, unpaired, a page at a time |
-| `event(id, **filters)` | `GET /v2/odds/event/{id}` | One event's raw prices |
+| `event(id, **filters)` | `GET /v2/odds/event/{id}` | One event's raw prices, in every market. To pay for fewer, use `raw` with `event_ids` and `markets` |
 | `sports(**filters)` | `GET /v2/sports` | Sport and competition keys |
 | `events(sport, **filters)` | `GET /v2/events` | Upcoming events for one sport key |
 | `events_state(**filters)` | `GET /v2/events/state` | Each event's state in one region: scheduled, started, gone or merged (no tokens) |
